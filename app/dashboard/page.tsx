@@ -1,0 +1,27 @@
+import Link from 'next/link'
+import { ArrowRight, BookOpen, Check, Clock3, FlaskConical, ShieldCheck, Sparkles, Target } from 'lucide-react'
+import { AppShell } from '@/components/app-shell'
+import { createClient } from '@/lib/supabase/server'
+
+const modules = [
+  { icon: BookOpen, title: 'Phishing', desc: 'Detecta correos fraudulentos', href: '/modulos#phishing', status: 'Listo para empezar' },
+  { icon: ShieldCheck, title: 'Smishing', desc: 'Reconoce fraudes por SMS', href: '/modulos#smishing', status: 'A continuación' },
+  { icon: Target, title: 'Quishing', desc: 'Analiza riesgos en códigos QR', href: '/modulos#quishing', status: 'Pendiente' },
+  { icon: FlaskConical, title: 'Web phishing', desc: 'Inspecciona sitios sospechosos', href: '/modulos#web-phishing', status: 'Pendiente' },
+]
+
+export default async function DashboardPage() {
+  const supabase = await createClient()
+  const { data: results } = await supabase.from('assessment_results').select('assessment_type')
+  const completedAssessments = new Set((results ?? []).map((result) => result.assessment_type)).size
+  const progress = completedAssessments * 50
+
+  return <AppShell title="Inicio · Espacio de aprendizaje">
+    <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end"><div><p className="eyebrow mb-3">Tu espacio de aprendizaje</p><h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Hola, explorador/a.</h1><p className="mt-2 text-sm text-muted-foreground">Un paso cada vez para navegar con más criterio.</p></div><Link href="/evaluacion" className="btn-primary w-fit">Empezar evaluación inicial <ArrowRight size={17} /></Link></div>
+    <section className="mt-7 grid gap-4 lg:grid-cols-[1.35fr_.65fr]" aria-label="Resumen de progreso"><article className="panel p-5 sm:p-6"><div className="flex items-start justify-between gap-4"><div><span className="eyebrow">Evaluaciones completadas</span><p className="mt-4 text-3xl font-semibold tracking-tight">{completedAssessments} <span className="text-lg font-normal text-muted-foreground">de 2 tipos</span></p></div><span className="grid size-11 place-items-center rounded-xl border border-border bg-card text-primary"><ActivityMark /></span></div><div className="progress-track mt-5"><div className="progress-fill" style={{ width: `${progress}%` }} /></div><p className="mt-3 text-xs text-muted-foreground">El progreso refleja tus evaluaciones inicial y final guardadas.</p></article><article className="panel flex flex-col justify-between p-5 sm:p-6"><div className="flex items-center gap-3"><span className="grid size-10 place-items-center rounded-xl bg-secondary text-primary"><Clock3 size={18} /></span><div><p className="text-sm font-semibold">Objetivo sugerido</p><p className="text-xs text-muted-foreground">15 min de práctica</p></div></div><p className="mt-5 text-sm leading-6 text-muted-foreground">Empieza con la evaluación inicial y descubre qué señales ya sabes reconocer.</p></article></section>
+    <section className="mt-9"><div className="mb-4 flex items-end justify-between gap-3"><div><h2 className="text-xl font-semibold">Ruta de aprendizaje</h2><p className="mt-1 text-sm text-muted-foreground">Cuatro formatos, una habilidad: parar y comprobar.</p></div><Link href="/modulos" className="hidden items-center gap-2 text-sm font-medium text-primary sm:flex">Ver todos <ArrowRight size={15} /></Link></div><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{modules.map(({ icon: Icon, title, desc, href, status }, index) => <Link key={title} href={href} className="module-card group p-4"><div className="flex items-start justify-between"><span className="grid size-10 place-items-center rounded-xl border border-border bg-card text-primary"><Icon size={19} /></span><span className="text-xs text-muted-foreground">0{index + 1}</span></div><h3 className="mt-5 font-semibold">{title}</h3><p className="mt-1 text-sm text-muted-foreground">{desc}</p><div className="mt-5 flex items-center justify-between border-t border-border pt-3 text-xs"><span className="text-muted-foreground">{status}</span><ArrowRight size={15} className="text-primary transition group-hover:translate-x-1" /></div></Link>)}</div></section>
+    <section className="mt-8 grid gap-4 md:grid-cols-2"><article className="panel p-5 sm:p-6"><div className="flex items-center gap-3"><Sparkles size={18} className="text-primary" /><h2 className="font-semibold">Objetivos de aprendizaje</h2></div><ul className="mt-4 flex flex-col gap-3 text-sm text-muted-foreground">{['Identificar urgencia y presión como señales de alerta.', 'Comprobar remitentes, destinos y contexto.', 'Elegir una respuesta segura ante la duda.'].map((item) => <li key={item} className="flex gap-2"><Check size={16} className="mt-0.5 shrink-0 text-primary" />{item}</li>)}</ul></article><article className="panel flex flex-col justify-between p-5 sm:p-6"><div><p className="eyebrow">Siguiente paso recomendado</p><h2 className="mt-3 text-xl font-semibold">Mide tu punto de partida</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">Completa las evaluaciones para guardar y consultar tus resultados privados.</p></div><Link href="/evaluacion" className="btn-quiet mt-5 w-fit">Ir a evaluación inicial <ArrowRight size={16} /></Link></article></section>
+  </AppShell>
+}
+
+function ActivityMark() { return <span className="block size-4 rounded-sm border-2 border-primary" /> }
