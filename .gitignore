@@ -33,3 +33,7 @@ node_modules/
 .vercel/
 *.tsbuildinfo
 .DS_Store
+
+# browser test artifacts
+/playwright-report/
+/test-results/

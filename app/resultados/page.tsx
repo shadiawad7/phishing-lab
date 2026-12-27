@@ -1,34 +1,110 @@
 import Link from 'next/link'
-import { ArrowRight, Award, CalendarDays, CircleHelp } from 'lucide-react'
+import { LearningResultsChart } from '@/components/learning-results-chart'
+import { SimulationResults } from './simulation-results'
 import { AppShell } from '@/components/app-shell'
 import { createClient } from '@/lib/supabase/server'
 
-type AssessmentResult = {
-  id: string
-  assessment_type: 'initial' | 'final'
-  score: number
-  total_questions: number
-  duration_seconds: number
-  created_at: string
-}
+type Attempt = { id: string; assessment_kind: 'initial' | 'final'; score: number; total_questions: number; completed_at: string }
 
-function percentage(result?: AssessmentResult) {
-  return result ? Math.round((result.score / result.total_questions) * 100) : null
+function percentage(score: number, total: number) {
+  return total > 0 ? Math.round(1000 * score / total) / 10 : null
 }
 
 export default async function ResultsPage() {
   const supabase = await createClient()
-  const { data, error } = await supabase
-    .from('assessment_results')
-    .select('id, assessment_type, score, total_questions, duration_seconds, created_at')
-    .order('created_at', { ascending: false })
+  const { data: { user } } = await supabase.auth.getUser()
+  const [results, modules, responses, simulations] = await Promise.all([
+    supabase.from('intentos').select('id,assessment_kind,score,total_questions,completed_at').order('completed_at', { ascending: false }),
+    supabase.from('modulos').select('id,title').order('position'),
+    supabase.from('respuestas').select('attempt_id,category,correct,elapsed_ms'),
+    supabase.from('simulaciones').select('category,position,correct,completed_at').order('completed_at', { ascending: false }),
+  ])
+  const attempts = (results.data ?? []) as Attempt[]
+  const initial = attempts.find(attempt => attempt.assessment_kind === 'initial')
+  const final = attempts.find(attempt => attempt.assessment_kind === 'final')
+  const initialPercent = initial ? percentage(initial.score, initial.total_questions) : null
+  const finalPercent = final ? percentage(final.score, final.total_questions) : null
+  const difference = initialPercent !== null && finalPercent !== null ? Math.round((finalPercent - initialPercent) * 10) / 10 : null
+  const byCategory = (modules.data ?? []).map(module => {
+    function precision(attempt: Attempt | undefined) {
+      const rows = (responses.data ?? []).filter(row => row.attempt_id === attempt?.id && row.category === module.id)
+      return percentage(rows.filter(row => row.correct).length, rows.length)
+    }
+    return { category: module.title, initial: precision(initial), final: precision(final) }
+  })
+  const classification = await Promise.all([initial, final].map(async attempt => {
+    if (!attempt) return null
+    const { data } = await supabase.rpc('learning_classification_metrics', { p_attempt: attempt.id }).maybeSingle()
+    return data as { false_positive: number; false_negative: number; legitimate_total: number; suspicious_total: number } | null
+  }))
+  const weakest = [...byCategory].filter(item => item.final !== null).sort((a, b) => (a.final ?? 0) - (b.final ?? 0))[0]
+  const feedback = final ? await supabase.rpc('learning_final_feedback', { p_attempt: final.id }) : null
+  const legacy = user ? await supabase.from('assessment_results')
+    .select('assessment_type,score,total_questions,created_at').eq('user_id', user.id).order('created_at', { ascending: false }).limit(50) : null
 
-  const results = (data ?? []) as AssessmentResult[]
-  const initial = results.find((result) => result.assessment_type === 'initial')
-  const final = results.find((result) => result.assessment_type === 'final')
-  const initialPercent = percentage(initial)
-  const finalPercent = percentage(final)
-  const improvement = initialPercent !== null && finalPercent !== null ? finalPercent - initialPercent : null
+  return <AppShell active="/resultados" title="Mis resultados">
+    <h1 className="text-3xl font-semibold">Mis resultados</h1>
+    <SimulationResults rows={simulations.data ?? []} modules={modules.data ?? []} unavailable={Boolean(simulations.error || modules.error)} />
 
-  return <AppShell active="/resultados" title="Mis resultados"><div className="max-w-3xl"><p className="eyebrow mb-3">Resumen de aprendizaje</p><h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Mis resultados</h1><p className="mt-3 text-sm leading-6 text-muted-foreground">Tus evaluaciones se consultan desde tu cuenta y están protegidas para que solo tú puedas verlas.</p></div>{error && <p role="status" className="mt-5 rounded-xl border border-border bg-card p-4 text-sm leading-6 text-muted-foreground">No se pudieron cargar tus resultados ahora. Vuelve a intentarlo más tarde.</p>}<div className="mt-6 grid gap-4 md:grid-cols-3"><article className="panel p-5"><p className="text-sm text-muted-foreground">Evaluación inicial</p><p className="mt-3 text-3xl font-semibold">{initialPercent === null ? '—' : <>{initialPercent}<span className="text-lg text-muted-foreground"> %</span></>}</p><p className="mt-2 text-xs text-muted-foreground">{initial ? `${initial.score} de ${initial.total_questions} respuestas correctas` : 'Todavía sin completar'}</p></article><article className="panel p-5"><p className="text-sm text-muted-foreground">Evaluación final</p><p className="mt-3 text-3xl font-semibold">{finalPercent === null ? '—' : <>{finalPercent}<span className="text-lg text-muted-foreground"> %</span></>}</p><p className="mt-2 text-xs text-muted-foreground">{final ? `${final.score} de ${final.total_questions} respuestas correctas` : 'Todavía sin completar'}</p></article><article className="panel p-5"><p className="text-sm text-muted-foreground">Cambio entre evaluaciones</p><p className="mt-3 text-3xl font-semibold text-primary">{improvement === null ? '—' : `${improvement > 0 ? '+' : ''}${improvement}`}<span className="text-lg">{improvement === null ? '' : ' pts'}</span></p><p className="mt-2 text-xs text-muted-foreground">Disponible al completar ambas</p></article></div><section className="panel mt-4 p-5 sm:p-6"><div className="flex items-start gap-3"><span className="grid size-10 place-items-center rounded-xl bg-secondary text-primary"><Award size={19} /></span><div><h2 className="font-semibold">Historial de evaluaciones</h2><p className="mt-1 text-sm text-muted-foreground">Los intentos se guardan en tu cuenta privada.</p></div></div>{results.length === 0 && !error ? <div className="mt-6 rounded-xl border border-border bg-background p-5"><p className="text-sm font-medium">Aún no hay resultados guardados</p><p className="mt-2 text-sm leading-6 text-muted-foreground">Completa una evaluación para empezar a seguir tu progreso.</p><Link href="/evaluacion" className="btn-primary mt-4 inline-flex">Empezar evaluación <ArrowRight size={15} /></Link></div> : <ul className="mt-5 flex flex-col divide-y divide-border">{results.map((result) => <li key={result.id} className="flex flex-wrap items-center justify-between gap-3 py-4"><div><p className="text-sm font-medium">{result.assessment_type === 'initial' ? 'Evaluación inicial' : 'Evaluación final'}</p><p className="mt-1 flex items-center gap-2 text-xs text-muted-foreground"><CalendarDays size={13} />{new Date(result.created_at).toLocaleString('es', { dateStyle: 'medium', timeStyle: 'short' })}</p></div><div className="text-right"><p className="font-mono text-sm font-semibold">{percentage(result)}%</p><p className="text-xs text-muted-foreground">{result.score}/{result.total_questions} · {result.duration_seconds} s</p></div></li>)}</ul>}</section><div className="mt-5 flex items-start gap-3 text-sm leading-6 text-muted-foreground"><CircleHelp size={17} className="mt-0.5 shrink-0 text-primary" /><p>Los datos solo reflejan evaluaciones realizadas en Phishing Lab; no guardamos tus respuestas individuales.</p></div></AppShell>
+    <p className="mt-2 text-sm text-muted-foreground">Consulta las evaluaciones guardadas en tu sesión.</p>
+    {(results.error || modules.error || responses.error || feedback?.error) && <p role="alert" className="mt-4">No se pudieron cargar todos los datos.</p>}
+    <div className="mt-6 grid gap-4 sm:grid-cols-3">
+      {[
+        { label: 'Evaluación inicial', value: initialPercent, unit: '%' },
+        { label: 'Evaluación final', value: finalPercent, unit: '%' },
+        { label: 'Cambio entre evaluaciones', value: difference, unit: 'puntos porcentuales' },
+      ].map(({ label, value, unit }) => <section key={label} className="panel p-5">
+        <h2 className="text-sm font-semibold">{label}</h2>
+        <p className="mt-3 text-xl">{value === null ? 'Pendiente' : `${value.toLocaleString('es-ES')} ${unit}`}</p>
+      </section>)}
+    </div>
+    {!results.error && !attempts.length && <Link className="btn-primary mt-6" href="/evaluacion">Empezar evaluación inicial</Link>}
+    {(initial || final) && <section className="panel mt-6 overflow-x-auto p-5">
+      <h2 className="font-semibold">Precisión por categoría</h2>
+      <table className="mt-3 w-full text-left text-sm">
+        <thead><tr><th scope="col">Categoría</th><th scope="col">Inicial</th><th scope="col">Final</th></tr></thead>
+        <tbody>
+          {byCategory.map(row => <tr key={row.category} className="border-t border-border">
+            <th className="py-2 pr-4" scope="row">{row.category}</th>
+            <td>{row.initial === null ? '—' : `${row.initial} %`}</td>
+            <td>{row.final === null ? '—' : `${row.final} %`}</td>
+          </tr>)}
+        </tbody>
+      </table>
+      <LearningResultsChart data={byCategory} />
+      {weakest && (weakest.final ?? 100) < 100 && <p className="mt-4 text-sm">
+        Repasa {weakest.category}, tu categoría con menor precisión en la evaluación final. <Link className="text-primary underline" href="/modulos">Volver a la formación</Link>
+      </p>}
+      <ul className="mt-4 grid gap-2 text-sm text-muted-foreground">
+        {classification.map((metrics, index) => metrics && <li key={index}>
+          {index === 0 ? 'Inicial' : 'Final'} · Falsos positivos: {metrics.false_positive}/{metrics.legitimate_total} · Falsos negativos: {metrics.false_negative}/{metrics.suspicious_total}
+        </li>)}
+        {[initial, final].map(attempt => {
+          if (!attempt) return null
+          const rows = (responses.data ?? []).filter(row => row.attempt_id === attempt.id)
+          return rows.length > 0 && <li key={attempt.id}>
+            Tiempo medio por pregunta ({attempt.assessment_kind === 'initial' ? 'inicial' : 'final'}) · {(rows.reduce((total, row) => total + row.elapsed_ms, 0) / rows.length / 1000).toLocaleString('es-ES', { maximumFractionDigits: 1 })} s
+          </li>
+        })}
+      </ul>
+    </section>}
+    {feedback?.data?.length > 0 && <section className="panel mt-6 p-5">
+      <h2 className="font-semibold">Revisión de la evaluación final</h2>
+      <ul className="mt-4 grid gap-4">
+        {(feedback?.data as { position: number; prompt: string; explanation: string; correct: boolean }[]).map(item =>
+          <li key={item.position} className="border-t border-border pt-3">
+            <h3 className="text-sm font-semibold">{item.position}. {item.prompt}</h3>
+            <p className="mt-1 text-sm text-muted-foreground">{item.correct ? 'Respuesta correcta.' : 'Respuesta incorrecta.'} {item.explanation}</p>
+          </li>)}
+      </ul>
+    </section>}
+    {Boolean(legacy?.data?.length) && <section className="panel mt-6 p-5">
+      <h2 className="font-semibold">Historial de la versión anterior</h2>
+      <ul className="mt-3 grid gap-2 text-sm">
+        {legacy?.data?.map((row, index) => <li key={index}>
+          {row.assessment_type === 'initial' ? 'Evaluación inicial' : 'Evaluación final'} · {row.score}/{row.total_questions} · {new Date(row.created_at).toLocaleDateString('es-ES')}
+        </li>)}
+      </ul>
+    </section>}
+  </AppShell>
 }

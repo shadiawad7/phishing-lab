@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import type { AuthChangeEvent, Session, User } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/client'
 
-type AuthUser = Pick<User, 'id' | 'email'>
+type AuthUser = Pick<User, 'id' | 'email' | 'is_anonymous'>
 const AuthContext = createContext<AuthUser | null>(null)
 
 export function AuthProvider({ initialUser, children }: { initialUser: AuthUser | null; children: ReactNode }) {
@@ -13,7 +13,7 @@ export function AuthProvider({ initialUser, children }: { initialUser: AuthUser 
   useEffect(() => {
     const supabase = createClient()
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event: AuthChangeEvent, session: Session | null) => {
-      setUser(session?.user ? { id: session.user.id, email: session.user.email } : null)
+      setUser(session?.user ? { id: session.user.id, email: session.user.email, is_anonymous: session.user.is_anonymous } : null)
     })
     return () => subscription.unsubscribe()
   }, [])
